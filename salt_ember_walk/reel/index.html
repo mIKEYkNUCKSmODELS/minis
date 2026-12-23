@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <style>
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0e0d10; }
+      #stage { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+    </style>
+  </head>
+  <body>
+    <!-- Review reel: the five walk cycles side by side, two seconds per direction, eight directions. -->
+    <div id="root" data-composition-id="main" data-start="0" data-duration="16" data-width="1920" data-height="1080" data-fps="24">
+      <canvas id="stage" class="clip" data-start="0" data-duration="16" data-track-index="0" width="1920" height="1080"></canvas>
+    </div>
+    <script src="assets/data.js"></script>
+    <script>
+      const R = window.REEL, cv = document.getElementById("stage"), c = cv.getContext("2d");
+      const D = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"], LABEL = { S: "toward camera", SE: "down-right", E: "right", NE: "up-right", N: "away", NW: "up-left", W: "left", SW: "down-left" };
+      const im = {}; let ready = false, last = 0;
+      const load = Promise.all(R.chars.flatMap((ch) => D.map((d) => new Promise((res, rej) => { const i = new Image(); i.onload = () => { im[ch.id + d] = i; res(); }; i.onerror = rej; i.src = R.img[ch.id + d]; })))).then(() => { ready = true; renderAt(last); });
+      window.__hf = window.__hf || {}; window.__hf.buildReady = window.__hf.buildReady || {}; window.__hf.buildReady.reel = load;
+      function renderAt(t) {
+        last = t; const g = c.createLinearGradient(0, 0, 0, 1080); g.addColorStop(0, "#17151b"); g.addColorStop(0.62, "#24201f"); g.addColorStop(1, "#0d0c0e");
+        c.fillStyle = g; c.fillRect(0, 0, 1920, 1080); if (!ready) return;
+        const d = D[Math.min(7, Math.floor(t / 2 + 1e-6))], f = Math.floor(t * 24 + 1e-4) % 24, S = 1.42, n = R.chars.length, gap = 1920 / n;
+        c.fillStyle = "#f1e6d4"; c.textAlign = "center"; c.font = "600 34px Inter, sans-serif"; c.fillText("Salt & Ember walk cycles: " + LABEL[d] + " (" + d + ")", 960, 70);
+        R.chars.forEach((ch, i) => {
+          const x = gap * (i + 0.5), y = 900;
+          const sh = c.createRadialGradient(0, 0, 4, 0, 0, 90); sh.addColorStop(0, "#000000c0"); sh.addColorStop(1, "#00000000");
+          c.save(); c.translate(x, y); c.scale(1.5, 0.5); c.fillStyle = sh; c.beginPath(); c.arc(0, 0, 90, 0, 7); c.fill(); c.restore();
+          c.drawImage(im[ch.id + d], (f % 6) * 320, Math.floor(f / 6) * 480, 320, 480, x - 160 * S, y - 410 * S, 320 * S, 480 * S);
+          c.fillStyle = "#f1e6d4"; c.font = "600 28px Inter, sans-serif"; c.fillText(ch.name, x, 1030);
+        });
+      }
+      window.addEventListener("hf-seek", (e) => { renderAt(e.detail.time); if (!ready) e.detail.waitUntil(load); });
+      renderAt(0);
+    </script>
+  </body>
+</html>
