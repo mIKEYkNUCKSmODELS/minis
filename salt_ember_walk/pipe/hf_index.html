@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=640, height=960" />
+    <style>
+      html, body { margin: 0; width: 640px; height: 960px; overflow: hidden; background: transparent; }
+      canvas { display: block; width: 640px; height: 960px; }
+    </style>
+  </head>
+  <body>
+    <!-- One walk loop of one direction: 24 frames at 24 fps, drawn at twice the sprite cell (320x480). -->
+    <div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="640" data-height="960" data-fps="24">
+      <canvas id="walk" class="clip" data-start="0" data-duration="1" data-track-index="0" width="640" height="960"></canvas>
+    </div>
+    <script src="assets/data.js"></script>
+    <script>
+      // Flat painted layers on skinned meshes. Vertex positions for each of the 24 frames come from rig.py.
+      const D = window.WALK, cv = document.getElementById("walk");
+      const gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: true });
+      const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+      const pr = gl.createProgram();
+      gl.attachShader(pr, sh(gl.VERTEX_SHADER, "attribute vec2 p;attribute vec2 uv;varying vec2 v;void main(){v=uv;gl_Position=vec4(p.x/320.-1.,1.-p.y/480.,0.,1.);}"));
+      gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, "precision highp float;uniform sampler2D t;uniform float dim;varying vec2 v;void main(){vec4 c=texture2D(t,v);gl_FragColor=vec4(c.rgb*dim,c.a);}"));
+      gl.bindAttribLocation(pr, 0, "p"); gl.bindAttribLocation(pr, 1, "uv"); gl.linkProgram(pr); gl.useProgram(pr);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      const uDim = gl.getUniformLocation(pr, "dim");
+      const L = D.layers.map((l) => {
+        const o = { l, pos: gl.createBuffer(), uv: gl.createBuffer(), ix: gl.createBuffer(), tex: gl.createTexture(), n: l.tris.length };
+        gl.bindBuffer(gl.ARRAY_BUFFER, o.uv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(l.uv), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, o.ix); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(l.tris), gl.STATIC_DRAW);
+        return o;
+      });
+      let ready = false, last = 0;
+      const load = Promise.all(L.map((o) => new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => {
+          gl.bindTexture(gl.TEXTURE_2D, o.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+          res();
+        };
+        im.onerror = rej; im.src = D.tex[o.l.tex];
+      }))).then(() => { ready = true; renderAt(last); });
+      window.__hf = window.__hf || {}; window.__hf.buildReady = window.__hf.buildReady || {}; window.__hf.buildReady.walk = load;
+      function renderAt(t) {
+        last = t; gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); if (!ready) return;
+        const f = Math.min(D.n - 1, Math.floor(t * 24 + 1e-4)) % D.n;
+        for (const o of [...L].sort((a, b) => a.l.z[f] - b.l.z[f])) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, o.pos); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(o.l.pos[f]), gl.DYNAMIC_DRAW);
+          gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, o.uv); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, o.ix); gl.bindTexture(gl.TEXTURE_2D, o.tex); gl.uniform1f(uDim, o.l.dim);
+          gl.drawElements(gl.TRIANGLES, o.n, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+      window.addEventListener("hf-seek", (e) => { renderAt(e.detail.time); if (!ready) e.detail.waitUntil(load); });
+      renderAt(0);
+    </script>
+  </body>
+</html>
